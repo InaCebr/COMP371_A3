@@ -4,6 +4,14 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <iostream>
+//for object loading
+#include <vector>
+#include <string>
+#include <fstream>
+#include <sstream>
+#include <cfloat>
+#include <algorithm>
+
 
 void processInput(GLFWwindow* window) {
 	if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS)
@@ -29,8 +37,9 @@ void keyPressCallback(GLFWwindow* window, int key, int scancode, int action, int
 	case GLFW_KEY_D: g_translation.x += d; break;
 	case GLFW_KEY_Q: g_rotationAngleZ += 30.0f; break;
 	case GLFW_KEY_E: g_rotationAngleZ -= 30.0f; break;
-	case GLFW_KEY_R: g_scale.z *= s; break;
-	case GLFW_KEY_F: g_scale.z /= s; break;
+	case GLFW_KEY_R: g_scale *= s; break;
+	case GLFW_KEY_F: g_scale /= s; break;
+		// or can scale just on the z axis with g_scale.z *= s; and g_scale.z /= s;
 	}
 }
 
@@ -59,6 +68,66 @@ void main()
     FragColor = vec4(shapeColor, 1.0);
 }
 )glsl";
+
+// Loading the object
+bool loadOBJ(const char* path, std::vector<float>& outVertices, std::vector<unsigned int>& outIndices) {
+	std::ifstream file(path);
+	if (!file.is_open()) {
+		std::cout << "Failed to open OBJ file: " << path << std::endl;
+		return false;
+	}
+
+	std::vector<glm::vec3> positions;
+	std::string line;
+
+	while (std::getline(file, line)) {
+		std::istringstream ss(line);
+		std::string prefix;
+		ss >> prefix;
+
+		if (prefix == "v") {
+			glm::vec3 pos;
+			ss >> pos.x >> pos.y >> pos.z;
+			positions.push_back(pos);
+		}
+		else if (prefix == "f") {
+			unsigned int idx[3];
+			for (int i = 0; i < 3; i++) {
+				std::string token;
+				ss >> token;
+				std::string vStr = token.substr(0, token.find('/'));
+				idx[i] = static_cast<unsigned int>(std::stoi(vStr) - 1);
+			}
+			outIndices.push_back(idx[0]);
+			outIndices.push_back(idx[1]);
+			outIndices.push_back(idx[2]);
+		}
+	}
+	file.close();
+
+	glm::vec3 minB(FLT_MAX), maxB(-FLT_MAX);
+	for (auto& p : positions) {
+		minB.x = std::min(minB.x, p.x); maxB.x = std::max(maxB.x, p.x);
+		minB.y = std::min(minB.y, p.y); maxB.y = std::max(maxB.y, p.y);
+		minB.z = std::min(minB.z, p.z); maxB.z = std::max(maxB.z, p.z);
+	}
+	glm::vec3 center = (minB + maxB) * 0.5f;
+	glm::vec3 extent = maxB - minB;
+	float maxExtent = std::max(extent.x, std::max(extent.y, extent.z));
+	float scaleFactor = (maxExtent > 0.0f) ? (1.5f / maxExtent) : 1.0f;
+
+	for (auto& p : positions) {
+		glm::vec3 adjusted = (p - center) * scaleFactor;
+		outVertices.push_back(adjusted.x);
+		outVertices.push_back(adjusted.y);
+		outVertices.push_back(adjusted.z);
+	}
+
+	std::cout << "Loaded OBJ: " << positions.size() << " vertices, " << (outIndices.size() / 3) << " triangles." << std::endl;
+	return true;
+}
+
+
 
 int main() {
 
@@ -116,23 +185,15 @@ int main() {
 	glDeleteShader(vertexShader);
 	glDeleteShader(fragmentShader);
 
-	// Pyramid vertex data: 5 unique vertices (square base corners 0-3 + apex 4)
-	float verticesPyramid[] = {
-		-0.5f, -0.5f, -0.5f, // 0: back-left
-		 0.5f, -0.5f, -0.5f, // 1: back-right
-		 0.5f, -0.5f,  0.5f, // 2: front-right
-		-0.5f, -0.5f,  0.5f, // 3: front-left
-		 0.0f,  0.5f,  0.0f  // 4: apex
-	};
 
-	// Indices describing the 6 triangles (2 base + 4 sides) built from the 5 unique vertices
-	unsigned int indicesPyramid[] = {
-		0, 1, 2,  0, 2, 3, // base
-		3, 2, 4,           // front
-		2, 1, 4,           // right
-		1, 0, 4,           // back
-		0, 3, 4            // left
-	};
+	// Load the chair mesh exported from blender
+	std::vector<float> chairVertices;
+	std::vector<unsigned int> chairIndices;
+	if (!loadOBJ("chair.obj", chairVertices, chairIndices)) {
+		std::cout << "Could not load chair.obj" << std::endl;
+		glfwTerminate();
+		return -1;
+	}
 
 	// Set up VAO, VBO, and EBO
 	unsigned int VAO, VBO, EBO;
@@ -143,15 +204,18 @@ int main() {
 	glBindVertexArray(VAO);
 
 	glBindBuffer(GL_ARRAY_BUFFER, VBO);
-	glBufferData(GL_ARRAY_BUFFER, sizeof(verticesPyramid), verticesPyramid, GL_STATIC_DRAW);
+	glBufferData(GL_ARRAY_BUFFER, chairVertices.size() * sizeof(float), chairVertices.data(), GL_STATIC_DRAW);
 
 	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
-	glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indicesPyramid), indicesPyramid, GL_STATIC_DRAW);
+	glBufferData(GL_ELEMENT_ARRAY_BUFFER, chairIndices.size() * sizeof(unsigned int), chairIndices.data(), GL_STATIC_DRAW);
 
 	glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (void*)0);
 	glEnableVertexAttribArray(0);
 
 	glBindVertexArray(0);
+
+	// For Wireframe mode
+	glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
 
 	// Fixed camera, angled so depth (z) is visible, using an orthographic projection
 	glm::mat4 view = glm::lookAt(glm::vec3(0.0f, 1.5f, 3.0f), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
@@ -178,7 +242,7 @@ int main() {
 		glUniform3f(glGetUniformLocation(shaderProgram, "shapeColor"), 1.0f, 0.5f, 0.2f);
 
 		glBindVertexArray(VAO);
-		glDrawElements(GL_TRIANGLES, 18, GL_UNSIGNED_INT, 0);
+		glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(chairIndices.size()), GL_UNSIGNED_INT, 0);
 
 		glfwSwapBuffers(window);
 		glfwPollEvents();
