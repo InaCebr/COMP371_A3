@@ -69,6 +69,26 @@ void main()
 }
 )glsl";
 
+// Checks a shader's compile status (or a program's link status) and logs the error, if any
+void checkShaderErrors(unsigned int id, const std::string& type) {
+	int success;
+	char infoLog[1024];
+	if (type == "PROGRAM") {
+		glGetProgramiv(id, GL_LINK_STATUS, &success);
+		if (!success) {
+			glGetProgramInfoLog(id, 1024, NULL, infoLog);
+			std::cout << "Shader program linking failed:\n" << infoLog << std::endl;
+		}
+	}
+	else {
+		glGetShaderiv(id, GL_COMPILE_STATUS, &success);
+		if (!success) {
+			glGetShaderInfoLog(id, 1024, NULL, infoLog);
+			std::cout << type << " shader compilation failed:\n" << infoLog << std::endl;
+		}
+	}
+}
+
 // Loading the object
 bool loadOBJ(const char* path, std::vector<float>& outVertices, std::vector<unsigned int>& outIndices) {
 	std::ifstream file(path);
@@ -169,17 +189,20 @@ int main() {
 	unsigned int vertexShader = glCreateShader(GL_VERTEX_SHADER);
 	glShaderSource(vertexShader, 1, &vertexShaderSource, NULL);
 	glCompileShader(vertexShader);
+	checkShaderErrors(vertexShader, "VERTEX");
 
 	// Compile Fragment Shader
 	unsigned int fragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
 	glShaderSource(fragmentShader, 1, &fragmentShaderSource, NULL);
 	glCompileShader(fragmentShader);
+	checkShaderErrors(fragmentShader, "FRAGMENT");
 
 	// Link Shaders into a Shader Program
 	unsigned int shaderProgram = glCreateProgram();
 	glAttachShader(shaderProgram, vertexShader);
 	glAttachShader(shaderProgram, fragmentShader);
 	glLinkProgram(shaderProgram);
+	checkShaderErrors(shaderProgram, "PROGRAM");
 
 	// Shaders are linked into the program now, no longer needed individually
 	glDeleteShader(vertexShader);

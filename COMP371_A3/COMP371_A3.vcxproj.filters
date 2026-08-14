@@ -15,7 +15,7 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="COMP371_A2.cpp">
+    <ClCompile Include="COMP371_A3.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>
